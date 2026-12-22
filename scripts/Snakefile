@@ -606,3 +606,224 @@ rule PCAs:
     conda: "environment.yaml"
     script:
         "pcas_brasuz.R"
+
+
+# Optional study outputs. These targets additionally require annotation or trait files.
+CONTEXT_FILES = ["genomic_context_files/" + name for name in config["genomic_context_outputs"]]
+CONTEXT_PARTS = ["p1_out1", "p1_out2", "p2_out1", "p2_out2", "p3_out1", "p3_out2",
+                 "p3_out3", "p4_out1", "p4_out2", "p4_out3", "p4_out4"]
+CONTEXT_SAMPLES = [f"group_{g}_{cl}_{t}" for g in GROUPS for cl in CLONES for t in TISSUES]
+TE = config["transposons_plots"]
+
+
+rule gene_features:
+    input:
+        config["genome_annotation_file"]
+    output:
+        genes=CONTEXT_FILES[0],
+        exons="genomic_context_files/exons_features.gff3"
+    conda: "environment.yaml"
+    shell:
+        r"""
+        awk -F'\t' '$3 == "gene"' {input:q} | bedtools sort -i - > {output.genes:q}
+        awk -F'\t' '$3 == "exon"' {input:q} > {output.exons:q}
+        """
+
+
+rule genomic_intersections:
+    input:
+        plus=FINAL[1],
+        genes=CONTEXT_FILES[0],
+        exons="genomic_context_files/exons_features.gff3",
+        te=config["transposons_file"],
+        scripts=["id_part1.R", "id_part2.R", "id_part3.R", "id_part4.R", "context_io.R"]
+    output:
+        intersections=CONTEXT_FILES[1:6],
+        **{name: config[name] for name in CONTEXT_PARTS}
+    log: "logs/genomic_intersections.log"
+    conda: "environment.yaml"
+    shell:
+        r"""
+        exec 2> {log:q}
+        bedtools intersect -nonamecheck -wo -a {input.plus:q} -b {input.genes:q} > {output.intersections[0]:q}
+        Rscript id_part1.R --out1 {output.p1_out1:q} --out2 {output.p1_out2:q} \
+            {input.plus:q} {output.intersections[0]:q}
+        bedtools intersect -nonamecheck -wo -a {output.p1_out2:q} -b {input.te:q} > {output.intersections[1]:q}
+        Rscript id_part2.R --out1 {output.p2_out1:q} --out2 {output.p2_out2:q} \
+            {output.p1_out2:q} {output.intersections[1]:q}
+        bedtools intersect -nonamecheck -wo -a {output.p1_out1:q} -b {input.exons:q} > {output.intersections[2]:q}
+        Rscript id_part3.R --out1 {output.p3_out1:q} --out2 {output.p3_out2:q} --out3 {output.p3_out3:q} \
+            {output.p1_out1:q} {output.intersections[2]:q}
+        bedtools intersect -nonamecheck -wo -a {output.p3_out1:q} -b {input.te:q} > {output.intersections[3]:q}
+        bedtools intersect -nonamecheck -wo -a {output.p3_out3:q} -b {input.te:q} > {output.intersections[4]:q}
+        Rscript id_part4.R --out1 {output.p4_out1:q} --out2 {output.p4_out2:q} \
+            --out3 {output.p4_out3:q} --out4 {output.p4_out4:q} \
+            {output.p3_out1:q} {output.intersections[3]:q} {output.p3_out3:q} {output.intersections[4]:q}
+        """
+
+
+rule genomic_context:
+    input:
+        calls=CALLS,
+        io="workflow_io.R",
+        context="context_io.R",
+        **{name: config[name] for name in ("p2_out1", "p2_out2", "p3_out2",
+                                          "p4_out1", "p4_out2", "p4_out3", "p4_out4")}
+    params:
+        **DESIGN
+    output:
+        charts=["images/genomic_context/" + config["genomic_context_outputs"][6]] +
+               [f"images/genomic_context/{name}_Mehylated_sites_distribution.svg" for name in CONTEXT_SAMPLES],
+        tables=["Mehylated_sites_distribution_graph_table.tst"] +
+               [f"{name}_Mehylated_sites_distribution_graph_table.tst" for name in CONTEXT_SAMPLES]
+    log: "logs/genomic_context.log"
+    conda: "environment.yaml"
+    script:
+        "id_pie_chart.R"
+
+
+# Include uncalled sites in the background. Exonic overlaps are reported under
+# genomic context, separate from the study's non-exonic TE comparison.
+rule site_transposon_overlaps:
+    input:
+        merged=MERGED,
+        exons="genomic_context_files/exons_features.gff3",
+        te=config["transposons_file"]
+    output:
+        "genomic_context_files/all_nonexonic_site_TE_overlaps.tsv"
+    log: "logs/site_transposon_overlaps.log"
+    conda: "environment.yaml"
+    shell:
+        r"""
+        exec 2> {log:q}
+        awk -F'\t' '$6 == "+"' {input.merged:q} |
+            bedtools intersect -nonamecheck -v -a - -b {input.exons:q} |
+            bedtools intersect -nonamecheck -wo -a - -b {input.te:q} > {output:q}
+        """
+
+
+rule transposons_plots:
+    input:
+        hits="genomic_context_files/all_nonexonic_site_TE_overlaps.tsv",
+        te=config["transposons_file"],
+        context="context_io.R",
+        **OVERLAP_INPUTS
+    output:
+        calls=expand("genomic_context_files/group_{g}_{x}", g=GROUPS, x=TE["transposons_for_sample"]),
+        plots=expand("images/transposons_plots/group_{g}_{t}_MSDArT_superexact_plot_TE.svg", g=GROUPS, t=TISSUES),
+        tables=expand("genomic_context_files/group_{g}_{t}_{x}", g=GROUPS, t=TISSUES, x=TE["transposon_superexact"]),
+        classes="genomic_context_files/" + TE["transposons_table"][0],
+        bars=["images/transposons_plots/" + x for x in TE["transposon_bar_plot"]]
+    params:
+        places=PLACES,
+        **DESIGN
+    log: "logs/transposons.log"
+    conda: "environment.yaml"
+    script:
+        "transposons_plots.R"
+
+
+FRAGMENT_NAMES = config["fragments_analysis_outptus"]
+MART = config["biomart_params"]
+GENE_FILES = config["make_annotation_table"]
+DISTANCE = "annotation/" + GENE_FILES["annotation_table_output"][0]
+BIOMART = "annotation/biomart/" + config["biomart_output"][0]
+
+
+rule fragments_analysis:
+    input:
+        sites=SITES,
+        sampled=FRAGMENTS,
+        io="workflow_io.R",
+        summaries="study_models.R"
+    output:
+        bed=f"in_silico_frags/{FRAGMENT_NAMES[0]}.bed",
+        table=f"in_silico_frags/{FRAGMENT_NAMES[1]}.txt",
+        plot=f"images/in_silico_frags/{FRAGMENT_NAMES[2]}.svg"
+    log: "logs/fragments_analysis.log"
+    conda: "environment.yaml"
+    script:
+        "fragments_analysis.R"
+
+
+rule distribution_of_the_selected_marks:
+    input:
+        sampled=FRAGMENTS,
+        reference=config["reference_genome"],
+        io="workflow_io.R"
+    output:
+        plot="images/sites_distribution/" + config["dist_graph"][0],
+        windows="images/sites_distribution/fragment_windows.tsv"
+    log: "logs/distribution.log"
+    conda: "environment.yaml"
+    script:
+        "marks_dist_chr_plot.R"
+
+
+rule BioMart:
+    input:
+        genes=CONTEXT_FILES[0],
+        cache=([MART["annotation_file_rda"]] if Path(MART["annotation_file_rda"]).is_file() else []),
+        context="context_io.R",
+        io="workflow_io.R"
+    params:
+        name=MART["biomart_name"],
+        dataset=MART["biomart_dataset"],
+        host=MART["biomart_host"],
+        schema=MART["biomart_vschema"],
+        listed=MART["its_in_listMarts"]
+    output:
+        BIOMART
+    log: "logs/biomart.log"
+    script:
+        "BioMart.R"
+
+
+rule distance_methylated_sites_to_genes:
+    input:
+        sites=MERGED,
+        genes=CONTEXT_FILES[0]
+    output:
+        DISTANCE
+    conda: "environment.yaml"
+    shell:
+        "bedtools closest -nonamecheck -s -D b -a {input.sites:q} -b {input.genes:q} > {output:q}"
+
+
+rule make_annotation_table:
+    input:
+        blast=GENE_FILES["annotation_table_inputs"][0],
+        mart=BIOMART,
+        distance=DISTANCE,
+        io="workflow_io.R",
+        context="context_io.R"
+    output:
+        "annotation/biomart_blast2go/" + GENE_FILES["annotation_table_output"][1]
+    log: "logs/combine_annotations.log"
+    conda: "environment.yaml"
+    script:
+        "combine_annotations.R"
+
+
+rule phenotype:
+    input:
+        config["phenotype_input"]
+    output:
+        expand("images/phenotype/{name}", name=config["phenotype_outs"])
+    script:
+        "phenotype.R"
+
+
+# The expanded study target also uses external annotations, trait records
+# and extra R packages. See MAINTENANCE.md before requesting these reports.
+rule study:
+    input:
+        rules.all.input,
+        rules.fastqc.output,
+        rules.fastqc_to_counts.output,
+        rules.fragments_analysis.output,
+        rules.distribution_of_the_selected_marks.output,
+        rules.genomic_context.output,
+        rules.transposons_plots.output,
+        rules.make_annotation_table.output,
+        rules.phenotype.output

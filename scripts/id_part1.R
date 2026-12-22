@@ -5,24 +5,19 @@
 id_part1.R -h | --help  show this message
 " -> doc
 
-# load the docopt library
+# loads the docopt library
 require(docopt)
-# retrieve the command-line arguments
+# retrieves the command-line arguments
 opts <- docopt(doc)
-save.image()
+source("context_io.R")
 
-# Verificação do contexto de cada marca no genoma de E. grandis
-# Lê os arquivos bed com as features
-marcas <- read.table(opts$`<input1>`, colClasses = "character")
+# Reads the file with the genomic features information of the E. grandis genome
+marcas <- context_rows(opts$`<input1>`)
 
-# Lê as marcas com intersecção com genes
-marcas_genes_int <- read.table(opts$`<input2>`,
-                               sep = "\t",
-                               colClasses = "character")
+# Reads the sites that overlaps genes
+marcas_genes_int <- context_rows(opts$`<input2>`)
 
 marcas_genes_int_names <- unique(marcas_genes_int$V4)
-
-# Seleciona as marcas que estão em genes e escreve um novo bed
 marcas_em_genes <- marcas[marcas$V4 %in% marcas_genes_int_names, ]
 
 write.table(marcas_em_genes,
@@ -32,7 +27,6 @@ write.table(marcas_em_genes,
             row.names = F,
             quote = F)
 
-# Remove as marcas que estão em genes do conjunto total e escreve um novo bed
 marcas_fora_dos_genes <- marcas[!marcas$V4 %in% marcas_genes_int_names, ]
 
 write.table(marcas_fora_dos_genes,

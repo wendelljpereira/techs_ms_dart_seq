@@ -9,33 +9,27 @@ id_part2.R -h | --help  show this message
 require(docopt)
 # retrieve the command-line arguments
 opts <- docopt(doc)
-save.image()
+source("context_io.R")
 
-######## Parte 2 #########
-# Lê os arquivos bed com as features
-marcas <- read.table(opts$`<input1>`, colClasses = "character")
+MSD <- context_rows(opts$`<input1>`)
 
-# Lê as marcas que não estão em genes e possuem intersecção com transposons
-marcas_transposon_int <- read.table(opts$`<input2>`,
-                                    sep = "\t",
-                                    colClasses = "character")
+MSD_transposon_int <- context_rows(opts$`<input2>`)
 
-marcas_transposons_int_names <- unique(marcas_transposon_int$V4)
+MSD_TEs_int_names <- unique(MSD_transposon_int$V4)
 
-#Cria um arquivo com as marcas que estão em transposons.
-marcas_nos_transposons <- marcas[marcas$V4 %in% marcas_transposons_int_names, ]
+# Generates the liste of MSD-Methylated sites in TEs
+MSD_in_TEs <- MSD[MSD$V4 %in% MSD_TEs_int_names, ]
 
-write.table(marcas_nos_transposons,
+write.table(MSD_in_TEs,
             paste(opts$O1),
             sep = "\t",
             col.names = F,
             row.names = F,
             quote = F)
 
-# Remove as marcas que estão em transposons do conjunto restante. 
-marcas_fora_de_genes_e_transposons <- marcas[!marcas$V4 %in% marcas_transposons_int_names, ]
+MSD_outside_genes_and_TEs <- MSD[!MSD$V4 %in% MSD_TEs_int_names, ]
 
-write.table(marcas_fora_de_genes_e_transposons,
+write.table(MSD_outside_genes_and_TEs,
             paste(opts$O2),
             sep = "\t",
             col.names = F,
