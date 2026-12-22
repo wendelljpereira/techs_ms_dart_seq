@@ -291,11 +291,9 @@ shinyUI(
                                                             label = "Select significance level",
                                                             value = 0.01)),
                                            div(class = "option-group",
-                                               checkboxGroupInput("lfmm_phenot_cent",
-                                                                  "Scaling and centering phenotypic values",
-                                                                  choices = list("TRUE" = TRUE,
-                                                                                 "FALSE" =  FALSE),
-                                                                  selected = TRUE))),
+                                               checkboxInput("lfmm_phenot_cent",
+                                                             "Scale and center growth traits",
+                                                             value = TRUE))),
                                     column(width = 2,
                                            div(class = "option-group",
                                                checkboxGroupInput("traits",
@@ -318,7 +316,7 @@ shinyUI(
                                     )),
                                 ## Manhattan plots
                                 conditionalPanel(
-                                    condition = "input.traits.includes('Volume')",
+                                    condition = "input.traits && input.traits.includes('Volume')",
                                     fluidRow(
                                         titlePanel("LFMM results - Volume"),
                                         column(width = 5,
@@ -349,7 +347,7 @@ shinyUI(
                                         column(width = 4,
                                                uiOutput("clip_volume")))),
                                 conditionalPanel(
-                                    condition = "input.traits.includes('Stem_dry_mass')",
+                                    condition = "input.traits && input.traits.includes('Stem_dry_mass')",
                                     fluidRow(
                                         titlePanel("LFMM results - Stem dry mass"),
                                         column(width = 5,
@@ -380,7 +378,7 @@ shinyUI(
                                         column(width = 4,
                                                uiOutput("clip_steam")))),
                                 conditionalPanel(
-                                    condition = "input.traits.includes('Total_height')",
+                                    condition = "input.traits && input.traits.includes('Total_height')",
                                     fluidRow(
                                         titlePanel("LFMM results - Total height"),
                                         column(width = 5,
@@ -411,7 +409,7 @@ shinyUI(
                                         column(width = 4,
                                                uiOutput("clip_height")))),
                                 conditionalPanel(
-                                    condition = "input.traits.includes('DBH')",
+                                    condition = "input.traits && input.traits.includes('DBH')",
                                     fluidRow(
                                         titlePanel("LFMM results - Diameter at breast height"),
                                         column(width = 5,
@@ -442,7 +440,7 @@ shinyUI(
                                         column(width = 4,
                                                uiOutput("clip_dbh")))),
                                 conditionalPanel(
-                                    condition = "input.traits.includes('Height_bottom_live_crown')",
+                                    condition = "input.traits && input.traits.includes('Height_bottom_live_crown')",
                                     fluidRow(
                                         titlePanel("LFMM results - Height to live crown base"),
                                         column(width = 5,

@@ -1,95 +1,35 @@
-require(biomaRt)
-require(dplyr)
-require(clusterProfiler)
-
-############################################
-# Annotation using BioMart - Configuration #
-############################################
-
-annot_file <- snakemake@params[["annotation_file_rda"]]
-
-if (file.exists(annot_file) == TRUE){
-    load(annot_file)
-}else{
-    # parameters to set BioMart
-    its_in_list_marts <- snakemake@params[["its_in_listMarts"]] # yes or no
-    biomart_name <- snakemake@params[["biomart_name"]]
-    biomart_dataset <- snakemake@params[["biomart_dataset"]]
-    
-    # if Mart is not in listMarts, also set:
-    biomart_host <- snakemake@params[["biomart_host"]]
-    biomart_vschema <- snakemake@params[["biomart_vschema"]]
-    
-    # Set what division in gff3 file column 9 containing the gene names
-    c_name <- as.numeric(snakemake@params[["c_name"]])
-    
-    # Set the Mart to use.
-    if (its_in_list_marts == "yes"){
-        
-        myusemart <- useMart(biomart_name, dataset = biomart_dataset)
-        
-    }else if (its_in_list_marts == "no"){
-        
-        ## For use BioMarts from Phytozome
-        Mart <- new("Mart",
-                    biomart = biomart_name,
-                    vschema = biomart_vschema, 
-                    host = biomart_host)
-        
-        ## Select the dataset to use
-        mysets <- listDatasets(Mart)
-        mydataset <- mysets$dataset[mysets$dataset == biomart_dataset] # Select the dataset "Phytozome 12 Genomes"
-        myusemart <- useDataset(as.character(mydataset), mart = Mart)
+source(snakemake@input[["io"]])
+source(snakemake@input[["context"]])
+p <- snakemake@params
+cache <- snakemake@input[["cache"]]
+if (length(cache)) {
+    # Load only a trusted local study cache and keep its names out of the job.
+    local_cache <- new.env(parent = emptyenv())
+    load(cache[[1L]], envir = local_cache)
+    biomart_annot <- local_cache$biomart_annot
+} else {
+    if (!requireNamespace("biomaRt", quietly = TRUE)) {
+        stop("Supply the study's BioMart cache or install biomaRt for a live BioMart query.")
     }
-    
-    ######################################
-    # Annotation of all E. grandis genes #
-    ######################################
-    
-    # List all atributes available in selected Mart
-    attributes <- listAttributes(mart = myusemart)
-    
-    # Select the attributes useful to annotation
-    my_attributes <- attributes[c(1:35), 1] 
-    
-    # List all filters available in selected Mart
-    filters <- listFilters(myusemart)
-    
-    # Select the information which will be use as input (filter)
-    ## As our list containing the Gene id, we selected the "gene_name_filter", filter 11 in the list of filters
-    my_filter <- filters[11, 1]
-    
-    # Reaf the list of genes from gff3 file
-    genes_IDs <- read.table(snakemake@input[[1]], sep = "\t")
-    
-    ## Extract the names from the Tags column
-    genes_IDs <- genes_IDs[genes_IDs[, 3] == "gene", ]
-    genes_names <- data.frame(do.call("rbind",
-                                      strsplit(as.character(genes_IDs[,9]),
-                                               ";",
-                                               fixed = TRUE)))
-    
-    genes_names <- data.frame(do.call("rbind", strsplit(as.character(genes_names[, c_name]), "=", fixed = TRUE)))
-    genes_names <- as.character(genes_names$X2)
-    
-    # Execute the annotation for the genes in "genes_list" vector
-    biomart_annot <- getBM(attributes = my_attributes,
-                           filters = my_filter,
-                           mart = myusemart,
-                           values = genes_names)
-    
-    save(file = annot_file, biomart_annot)
+    if (p[["listed"]] == "yes") {
+        mart <- biomaRt::useMart(p[["name"]], dataset = p[["dataset"]])
+    } else {
+        mart <- methods::new("Mart", biomart = p[["name"]], vschema = p[["schema"]], host = p[["host"]])
+        mart <- biomaRt::useDataset(p[["dataset"]], mart = mart)
+    }
+    attributes <- c("gene_name1", "gene_description", "go_id", "go_desc",
+                    "kegg_enzyme_id", "kegg_enzyme_desc")
+    if (!all(attributes %in% biomaRt::listAttributes(mart)$name) ||
+        !"gene_name1" %in% biomaRt::listFilters(mart)$name) {
+        stop("The configured service no longer exposes the expected gene_name1 schema. Supply a compatible cache.")
+    }
+    genes <- context_rows(snakemake@input[["genes"]], 9L)
+    biomart_annot <- biomaRt::getBM(attributes = attributes, filters = "gene_name1",
+                                   values = unique(gene_names(genes$V9)), mart = mart)
 }
-
-# Summarise to one row per gene. Multiples annotations will be separate by comma
-annotation_file_res <- biomart_annot %>%
-    group_by(gene_name1) %>%
-    summarise_all(funs(paste(unique(.), collapse = ", ")))
-
-# Write annotation table
-write.table(annotation_file_res,
-            snakemake@output[[1]],
-            col.names = T,
-            row.names = F,
-            quote = F,
-            sep = "\t")
+if (!is.data.frame(biomart_annot) || !"gene_name1" %in% names(biomart_annot)) {
+    stop("Expected the BioMart data frame biomart_annot with a gene_name1 column.")
+}
+collapse <- function(x) paste(unique(x[!is.na(x) & nzchar(x)]), collapse = ", ")
+data <- as.data.table(biomart_annot)[, lapply(.SD, collapse), by = gene_name1]
+fwrite(data, snakemake@output[[1]], sep = "\t", na = "")

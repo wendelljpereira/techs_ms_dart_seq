@@ -180,6 +180,7 @@ counts_correction:
     "msdartseq_counts_fixed.tst"
     ]
 
+# These biological sample and enzyme IDs must each have two technical libraries.
 techinical_replicates:
     samples:
         [
@@ -219,11 +220,6 @@ techinical_replicates:
 marks_with_msp_outputs:
     [
     "marks_with_counts_bigger_than_0",
-    ]
-
-find_methylation_site_position_inputs_p1:
-    [
-    "BSgenome.Egrandis.JGI.297_2.0.tar.gz"
     ]
 
 find_methylation_site_position_inputs_p2:
@@ -285,23 +281,18 @@ tissues:
     "wood"
     ]
 
-reference_genome: "Egrandis_297_v2.0.softmasked.fa"
 genome_annotation_file: "Egrandis_297_v2.0.gene_exons.gff3"
 transposons_file: "Egrandis_297_v2.0_transposons.bed"
 
+# Group 2 is MG and group 3 is PR. Both tissues use their own MspI intersection.
 DEseq2_with_DArTCounts_params:
     groups: ["2", "3"]
     prefix: DEseq2_results/deseq_group
-    sep_into: 3
     subset_model: "intersect"
-    no_bio_rep: "FALSE"
-    dispersion: "NULL"
     min_msp: 3
     fdr: 0.05
     log_fold_change: 2
     filter: "posit"
-    samples_without_rep:
-        ["empty"]
 
 venn_plots_g2_g3_outputs:
     marks:
@@ -314,8 +305,8 @@ venn_plots_g2_g3_outputs:
         ]
     file_name: methylated_marks_by_clone.svg
 
+# Each overlap is restricted to sites eligible in all participating groups.
 SuperExactTest:
-    population_size_marks: 90378
     sufix_same_clone: _DM_marks_all_tissue_and_local
     sufix_same_place: DM_marks_all_clones
     sufix_intersect_in_each_place: Marks
@@ -385,9 +376,6 @@ transposons_plots:
         "TEs_superexact_table.tst"
         ]
 
-transposons_plots_params:
-  use_intersections: "FALSE"
-
 PCA:
     outputs:
         [
@@ -435,7 +423,6 @@ biomart_params:
     biomart_dataset: "phytozome"
     biomart_host: "https://phytozome.jgi.doe.gov:443/biomart/martservice"
     biomart_vschema: "zome_mart"
-    c_name: 2
     annotation_file_rda: E_grandis_all_genes_biomart.rda
 biomart_output:
     ["biomart_annot_table.txt"]
@@ -452,7 +439,7 @@ make_annotation_table:
         "annot_final.rda"
         ]
 
-counts_larger_than_threshold: all_samples_msp_bigger_than_threshold.txt #
+counts_larger_than_threshold: all_samples_msp_bigger_than_threshold.txt
 
 phenotype_input: TECHS_Data_Tree_Level_19_06_2019.csv
 phenotype_outs:

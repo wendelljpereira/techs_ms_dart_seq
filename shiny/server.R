@@ -129,6 +129,8 @@ flmm_clones <- c("A1",
                  "E5",
                  "Q8")
 
+source("lfmm_inputs.R", local = TRUE)
+
 shinyServer(function(input, output) {
     
     ###### Tab 3 - LFMM analysis ######
@@ -155,7 +157,9 @@ shinyServer(function(input, output) {
                           "Chr",
                           "start") %>%
             dplyr::rename(pvalue = paste0("p-value.", trait)) %>%
-            dplyr::filter(!is.nan(pvalue))
+            dplyr::filter(is.finite(pvalue))
+        validate(need(nrow(pvalues_df_chr_trait) > 0, "No finite probabilities to plot."))
+        pvalues_df_chr_trait$pvalue <- pmax(pvalues_df_chr_trait$pvalue, .Machine$double.xmin)
         
         trait_sig_df <- pvalues_df_chr_trait %>%
             dplyr::filter(pvalue < input$lfmm_pvalue)
@@ -186,67 +190,14 @@ shinyServer(function(input, output) {
                           "Chr",
                           "start") %>%
             dplyr::rename(pvalue = paste0("p-value.", trait)) %>%
-            dplyr::filter(!is.nan(pvalue))
-        
-        sig_pvalues <- pvalues_df_chr_trait[pvalues_df_chr_trait$pvalue < input$lfmm_pvalue, ]
-        sig_lfmm_MSD <- sig_pvalues$`MSD-methylated`
-        
-        epigenotype_sig <- epigenotype_df %>%
-            dplyr::mutate(clones = paste(epigenotype_df$clones,
-                                         epigenotype_df$site,
-                                         sep = "_")) %>%
-            dplyr::select(- site) %>%
-            t()
-        
-        colnames(epigenotype_sig) <- epigenotype_sig[1, ]
-        epigenotype_sig <- as.data.frame(epigenotype_sig)
-        epigenotype_sig <- epigenotype_sig[rownames(epigenotype_sig) %in% sig_lfmm_MSD, ]
-        
-        clone_names <- c("A1",
-                         "B2",
-                         "D4",
-                         "E5",
-                         "Q8")
-        
-        comp_btw_sites <- data.frame()
-        for( c in clone_names){
-            
-            clones_set <- epigenotype_sig[grep(c, colnames(epigenotype_sig))]
-            clones_set[, 1] <- as.numeric(as.character(clones_set[, 1]))
-            clones_set[, 2] <- as.numeric(as.character(clones_set[, 2]))
-            
-            prop <- ifelse(clones_set[, 1] == clones_set[, 2] & clones_set[, 1] == 0, "Unmethylated in both localities", 
-                           ifelse(clones_set[, 1] == clones_set[, 2], "Methylated in both localities",
-                                  ifelse(clones_set[, 1] == 1, "Methylated only in Wet (PR)",
-                                         "Methylated only in Dry (MG)")))
-            
-            if (nrow(comp_btw_sites) == 0){
-                
-                comp_btw_sites <- as.data.frame(prop)
-                colnames(comp_btw_sites) <- c
-                
-            } else {
-                
-                comp_btw_sites_sub <- as.data.frame(prop)
-                colnames(comp_btw_sites_sub) <- c
-                comp_btw_sites <- cbind(comp_btw_sites, comp_btw_sites_sub)
-                
-            }
-        }
-        
-        ggplot_input <- as.data.frame(summary(comp_btw_sites))
-        
-        # Removes multiple spaces
-        ggplot_input$Freq <- str_replace(gsub("\\s+", " ", str_trim(ggplot_input$Freq)), "B", "b")
-        ggplot_input$Freq <- gsub(" :", ":", ggplot_input$Freq)
-        
-        ggplot_input2 <- strsplit(as.character(ggplot_input$Freq), split = ":")
-        ggplot_input2 <- as.data.frame(do.call(rbind, ggplot_input2))
-        
-        ggplot_input3 <- data.frame("Clone" = ggplot_input$Var2,
-                                    "Class" = ggplot_input2$V1,
-                                    "Counts" = as.numeric(as.character(ggplot_input2$V2)))
-        
+            dplyr::filter(is.finite(pvalue))
+
+        ids <- pvalues_df_chr_trait[["MSD-methylated"]][pvalues_df_chr_trait$pvalue < input$lfmm_pvalue]
+        validate(need(length(ids) > 0, "No sites below the selected significance level."))
+        status <- location_status(epigenotype_df, ids)
+        ggplot_input3 <- as.data.frame(table(Clone = status$clone, Class = status$class),
+                                       responseName = "Counts")
+
         ggplot(ggplot_input3, aes(x = Clone, y = Counts, fill = Class)) +
             geom_bar(position = "fill", stat = "identity", alpha = 0.9, width = 0.5) +
             scale_y_continuous(labels = percent_format())+
@@ -271,151 +222,53 @@ shinyServer(function(input, output) {
                           "Chr",
                           "start") %>%
             dplyr::rename(pvalue = paste0("p-value.", trait)) %>%
-            dplyr::filter(!is.nan(pvalue))
-        
-        # Selects the significative p-values
+            dplyr::filter(is.finite(pvalue))
+
         sig_pvalues <- pvalues_df_chr_trait[pvalues_df_chr_trait$pvalue < input$lfmm_pvalue, ]
-        sig_lfmm_MSD <- sig_pvalues$`MSD-methylated`
-        
-        # Selects the epigenotype of this sites
-        epigenotype_sig <- epigenotype_df %>%
-            dplyr::mutate(clones = paste(epigenotype_df$clones,
-                                         epigenotype_df$site,
-                                         sep = "_")) %>%
-            dplyr::select(- site) %>%
-            t()
-        
-        colnames(epigenotype_sig) <- epigenotype_sig[1, ]
-        epigenotype_sig <- as.data.frame(epigenotype_sig)
-        epigenotype_sig <- epigenotype_sig[rownames(epigenotype_sig) %in% sig_lfmm_MSD, ]
-        
-        clone_names <- c("A1",
-                         "B2",
-                         "D4",
-                         "E5",
-                         "Q8")
-        
-        meth_status_by_locality <- data.frame()
-        for( c in clone_names) {
-            
-            clones_set <- epigenotype_sig[grep(c, colnames(epigenotype_sig))]
-            clones_set[, 1] <- as.numeric(as.character(clones_set[, 1]))
-            clones_set[, 2] <- as.numeric(as.character(clones_set[, 2]))
-            
-            clones_set$clone <- paste(c)
-            
-            clones_set$class <- ifelse(clones_set[, 1] == clones_set[, 2] & clones_set[, 1] == 0,
-                                       "Unmethylated in both localities", 
-                                       ifelse(clones_set[, 1] == clones_set[, 2],
-                                              "Methylated in both localities",
-                                              ifelse(clones_set[, 1] == 1,
-                                                     "Methylated only in Wet (PR)",
-                                                     "Methylated only in Dry (MG)")))
-            
-            clones_set[, 1] <- rownames(clones_set)
-            clones_set <- clones_set[,-2]
-            
-            colnames(clones_set) <- c("MSD-site", "clone", "class")
-            meth_status_by_locality <- rbind(meth_status_by_locality, clones_set)
-        }
-        
+        meth_status_by_locality <- location_status(epigenotype_df, sig_pvalues[["MSD-methylated"]])
         colnames(sig_pvalues)[1] <- "MSD-site"
         sig_pvalues2 <- merge(sig_pvalues,
                               meth_status_by_locality,
                               by = "MSD-site")
     }
     
-    # Loads and processes the trait measures
-    phenotype <- reactive({
-        
-        phenot_mean <- vroom("data/TECHS_Data_Tree_Level_19_06_2019.csv") %>%
-            dplyr::filter(date_for_measurement == "10/1/15") %>%
-            dplyr::filter(Clone %in% clone_tech_names) %>%
-            dplyr::filter(Throughfall_exclusion == "Não") %>%
-            dplyr::mutate(location = ifelse(Site == 30, "Dry", "Wet")) %>%
-            dplyr::mutate(clone_site = paste(Clone, Site, sep = "_")) %>%
-            dplyr::filter(!is.na(Volume)) %>%
-            dplyr::filter(!is.na(Stem_dry_mass)) %>%
-            dplyr::filter(!is.na(Total_height)) %>%
-            dplyr::filter(!is.na("DBH")) %>%
-            dplyr::filter(!is.na(Height_bottom_live_crown)) %>%
-            dplyr::group_by(Clone, Site) %>%
-            dplyr::summarise_if(funs(mean), .predicate = is.numeric) %>%
-            dplyr::select(c("Clone", "Site", input$traits )) %>%
-            dplyr::mutate(Site = as.character(Site))
-        
-        phenotype <- phenot_mean[phenot_mean$Clone %in% flmm_clones, ]
-        
-        phenotype <- phenotype[order(phenotype$Clone, phenotype$Site ), ]
-        phenotype <- phenotype[, -c(1:2)]
-        
-        #    Scales and center the phenotypes
-        if( input$lfmm_phenot_cent == TRUE) {
-            
-            phenotype <- scale(phenotype, center = T)
-            
-        }
-        
+    lfmm_inputs <- reactive({
+        req(input$flmm_tissue, input$flmm_marks_selection)
+        validate(need(length(input$traits) > 0, "Select at least one growth trait."))
+        file <- switch(input$flmm_tissue,
+                       leaves = "data/leaves_epigenotype_techs.tst",
+                       xylem = "data/xylem_epigenotype_techs.tst")
+        data <- tryCatch(
+            prepare_lfmm(vroom("data/TECHS_Data_Tree_Level_19_06_2019.csv", show_col_types = FALSE),
+                         vroom(file, .name_repair = "check_unique", show_col_types = FALSE),
+                         flmm_clones, input$traits, input$lfmm_phenot_cent, input$flmm_marks_selection),
+            error = function(e) e)
+        if (inherits(data, "error")) validate(need(FALSE, conditionMessage(data)))
+        data
     })
-    
-    epigenotype <- reactive({
-        
-        ## Reads the epigenotype of clones in each location
-        if (input$flmm_tissue == "leaves") {
-            
-            epigenotype <- vroom("data/leaves_epigenotype_techs.tst")
-            
-        } else if (input$flmm_tissue == "xylem") {
-            
-            epigenotype <- vroom("data/xylem_epigenotype_techs.tst")
-            
-        }
-        
-        # Selects the clones
-        epigenotype <- epigenotype[epigenotype$clones %in% flmm_clones, ]
-        
-        # Check if should use all MSD-Sites or only the ones with methylation in at least one sample. Also, order both datasets
-        if (input$flmm_marks_selection == "all") {
-            
-            epigenotype <- epigenotype[order(epigenotype$clones, epigenotype$site ), ]
-            
-        } else if (input$flmm_marks_selection == "methy_true"){
-            
-            epigenotype <- epigenotype[order(epigenotype$clones, epigenotype$site ), ]
-            epigenotype_id <- epigenotype[, c(1,2)]
-            epigenotype <- epigenotype[, -c(1:2)]
-            epigenotype <- as.data.frame(epigenotype[,  colSums(epigenotype) > 0])
-            
-            epigenotype <- cbind(epigenotype_id, epigenotype)
-        }
-        
-        epigenotype
-    })
-    
+
+    epigenotype <- reactive(lfmm_inputs()$epigenotype)
+
     output$scree_plot <- renderPlot({
-        
-        pc <- prcomp(epigenotype()[, -c(1,2)])
+        mat <- as.matrix(epigenotype()[, -c(1, 2), drop = FALSE])
+        validate(need(any(apply(mat, 2, sd) > 0), "No variable sites for PCA."))
+        pc <- prcomp(mat)
         fviz_eig(pc, addlabels = TRUE)
-        
     })
-    
+
     pvalues_df_chr <- reactive({
-        
-        ## Fit an LFMM, i.e, compute B, U, V estimates
-        mod.lfmm <- lfmm_ridge(Y = epigenotype()[, -c(1,2)],
-                               X = phenotype(),
-                               K = input$flmm_k)
-        
-        ## performs association testing using the fitted model:
-        pv <- lfmm_test(Y = epigenotype()[, -c(1,2)],
-                        X = phenotype(),
-                        lfmm = mod.lfmm,
-                        calibrate = "gif")
-        
-        pvalues_df <- data.frame("MSD-methylated" = rownames(pv$calibrated.pvalue) ,
-                                 "p-value" = pv$calibrated.pvalue,
-                                 check.names = FALSE)
-        
+        x <- lfmm_inputs()$phenotype
+        y <- as.matrix(epigenotype()[, -c(1, 2), drop = FALSE])
+        k <- input$flmm_k
+        validate(need(length(k) == 1 && is.finite(k) && k == floor(k) &&
+                      k >= 1 && k < min(nrow(y) - ncol(x), ncol(y)),
+                      "Choose an integer K supported by the selected samples, traits and sites."))
+        validate(need(is.finite(input$lfmm_pvalue) && input$lfmm_pvalue > 0 && input$lfmm_pvalue <= 1,
+                      "Choose a significance level greater than zero and at most one."))
+        mod.lfmm <- lfmm_ridge(Y = y, X = x, K = k)
+        pv <- lfmm_test(Y = y, X = x, lfmm = mod.lfmm, calibrate = "gif")
+        pvalues_df <- lfmm_probabilities(pv$calibrated.pvalue, colnames(y), colnames(x))
+
         position <- read_tsv("data/msdartseq_methylation_sites_of_sequenced_fragments_merged.bed",
                              col_names = F) %>%
             dplyr::filter(X6 == "+") %>%
@@ -426,19 +279,8 @@ shinyServer(function(input, output) {
             dplyr::select(-c(X5, X6))
         
         pvalues_df <- merge(pvalues_df, position, by = "MSD-methylated")
-        pvalues_df
-        # Removes marks in scaffolds
-        pvalues_df_chr <- pvalues_df[grep(pattern = "Chr", x = as.character(pvalues_df$Chr)), ]
-        pvalues_df_scaffold <- pvalues_df[-grep(pattern = "Chr",
-                                                x = as.character(pvalues_df$Chr)), ]
-        
-        pvalues_df_chr$Chr <- gsub(pattern = "Chr0",replacement = "", x =  pvalues_df_chr$Chr)
-        pvalues_df_chr$Chr <- gsub(pattern = "Chr",replacement = "", x =  pvalues_df_chr$Chr)
-        pvalues_df_chr$Chr <- as.numeric(pvalues_df_chr$Chr)
-        
-        pvalues_df_chr <- pvalues_df_chr %>% 
-            dplyr::filter_all(all_vars(!is.infinite(.)))
-        
+        pvalues_df_chr <- pvalues_df[grepl("^Chr[0-9]+$", pvalues_df$Chr), , drop = FALSE]
+        pvalues_df_chr$Chr <- as.numeric(sub("^Chr", "", pvalues_df_chr$Chr))
         pvalues_df_chr
     })
     
@@ -2394,4 +2236,3 @@ shinyServer(function(input, output) {
         
     })
 })
-
