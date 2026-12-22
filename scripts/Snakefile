@@ -86,7 +86,7 @@ wildcard_constraints:
 
 rule all:
     input:
-        MERGED, STATS, MARKS, ELIGIBLE, config["counts_larger_than_threshold"]
+        FINAL, OVERLAPS, OVERLAP_PLOTS, PAIR_PLOTS, BAR, PCA, config["counts_larger_than_threshold"]
 
 
 # Read only the requested sample from the supplied barcode tables. Prefixing
@@ -510,3 +510,99 @@ rule counts_larger_than_threshold:
     conda: "environment.yaml"
     shell:
         "cat {input:q} > {output:q}"
+
+
+rule mstags_to_mssites:
+    input:
+        calls=MARKS,
+        eligible=ELIGIBLE,
+        merged=MERGED,
+        io="workflow_io.R",
+        helpers="site_sets.R"
+    output:
+        calls=CALLS,
+        eligible=SITE_SETS
+    params:
+        **DESIGN
+    log: "logs/methylation_sites.log"
+    conda: "environment.yaml"
+    script:
+        "convert_tags_to_mssites.R"
+
+
+rule make_bed_methylated_sites:
+    input:
+        merged=MERGED,
+        calls=CALLS,
+        io="workflow_io.R"
+    output:
+        all_sites=FINAL[0],
+        plus=FINAL[1]
+    log: "logs/methylated_bed.log"
+    conda: "environment.yaml"
+    script:
+        "make_bed_methylated_sites.R"
+
+
+OVERLAP_INPUTS = dict(calls=CALLS, eligible=SITE_SETS, io="workflow_io.R", helpers="site_sets.R")
+
+
+rule venn_plots_g2_g3:
+    input:
+        **OVERLAP_INPUTS
+    params:
+        places=PLACES,
+        suffixes=PAIR_SUFFIX["sufix_input_files_leaf"] + PAIR_SUFFIX["sufix_input_files_wood"],
+        **DESIGN
+    output:
+        ids=PAIR_FILES,
+        plots=PAIR_PLOTS,
+        table=PAIR_TABLE
+    log: "logs/venn.log"
+    conda: "environment.yaml"
+    script:
+        "venn_diag_msdart_sites.R"
+
+
+rule bar_plot_DM_marks_g2_g3:
+    input:
+        PAIR_TABLE
+    output:
+        BAR
+    conda: "environment.yaml"
+    script:
+        "bar_plot_MSD_methylated_sites.R"
+
+
+rule SuperExactTest:
+    input:
+        **OVERLAP_INPUTS
+    params:
+        places=PLACES,
+        modes=PAIR_SUFFIX["groups_graphs_3"],
+        mg_order=PAIR_SUFFIX["genotypes_MG_prod_order"],
+        pr_order=PAIR_SUFFIX["genotypes_PR_prod_order"],
+        **DESIGN
+    output:
+        tables=OVERLAPS,
+        plots=OVERLAP_PLOTS
+    log: "logs/super_exact.log"
+    conda: "environment.yaml"
+    script:
+        "super_exact_graphs.R"
+
+
+rule PCAs:
+    input:
+        counts=COUNTS,
+        sites=FINAL[1],
+        io="workflow_io.R",
+        design="study_design.R"
+    params:
+        **DESIGN
+    output:
+        PCA
+    log: "logs/pca.log"
+    conda: "environment.yaml"
+    script:
+        "pcas_brasuz.R"
