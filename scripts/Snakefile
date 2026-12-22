@@ -807,9 +807,14 @@ rule make_annotation_table:
 
 rule phenotype:
     input:
-        config["phenotype_input"]
+        measurements=config["phenotype_input"]
+    params:
+        clones=CLONES
     output:
-        expand("images/phenotype/{name}", name=config["phenotype_outs"])
+        charts=expand("images/phenotype/{name}", name=config["phenotype_outs"]),
+        summary="phenotype/growth_trait_summary.tsv"
+    log: "logs/phenotype.log"
+    conda: "environment.yaml"
     script:
         "phenotype.R"
 
